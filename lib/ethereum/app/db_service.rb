@@ -13,43 +13,51 @@ module Ethereum
         }
       )
 
-      attr :db # implement DB::BaseDB interface
-
       def initialize(app)
         super(app)
-
-        klass = ::Ethereum::DB.const_get(config[:db][:implementation])
-        @db = klass.new File.join(app.config[:data_dir], 'leveldb')
+        @db_service = LevelDBService.new(app)
       end
 
       def start
-        # do nothing
+        @db_service.async.start
       end
 
       def stop
-        # do nothing
+        @db_service.async.stop
+      end
+
+      def db
+        @db_service.db
       end
 
       def get(k)
-        @db.get(k)
-      rescue KeyError
-        nil
+        ivar = @db_service.await.get(k)
+        if ivar.rejected?
+          raise ivar.reason
+        else
+          ivar.value
+        end
       end
 
       def put(k, v)
-        @db.put(k, v)
+        @db_service.async.put(k, v)
       end
 
       def commit
-        @db.commit
+        @db_service.async.commit
       end
 
       def delete(k)
-        @db.delete(k)
+        @db_service.async.delete(k)
       end
 
       def include?(k)
-        @db.include?(k)
+        ivar = @db_service.await.include?(k)
+        if ivar.rejected?
+          raise ivar.reason
+        else
+          ivar.value
+        end
       end
       alias has_key? include?
 
@@ -76,12 +84,6 @@ module Ethereum
       def put_temporarily(k, v)
         inc_refcount(k, v)
         dec_refcount(k)
-      end
-
-      private
-
-      def logger
-        @logger ||= Ethereum::Logger.new 'db'
       end
 
     end
